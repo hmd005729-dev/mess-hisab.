@@ -1,0 +1,6 @@
+{
+  "name": "মেস হিসাব",
+  "description": "মাল্টি-অ্যাডমিন মেস মিল ও হিসাব ব্যবস্থাপনা অ্যাপ",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
