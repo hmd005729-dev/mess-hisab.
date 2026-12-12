@@ -67,6 +67,7 @@ import java.io.File
 fun PrivateDocumentsSection(
     member: MessMember,
     isAdmin: Boolean,
+    canEdit: Boolean = isAdmin,
     isExpanded: Boolean,
     onToggleExpand: () -> Unit,
     onAttachDocument: (category: String, title: String, uri: Uri, isImageHint: Boolean) -> Unit,
@@ -193,6 +194,7 @@ fun PrivateDocumentsSection(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
                             },
+                            enabled = canEdit,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .weight(1f)
@@ -213,6 +215,7 @@ fun PrivateDocumentsSection(
                                 pendingTitle = "সিভি (CV)"
                                 documentPickerLauncher.launch(arrayOf("application/pdf", "image/*"))
                             },
+                            enabled = canEdit,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .weight(1f)
@@ -233,6 +236,7 @@ fun PrivateDocumentsSection(
                                 pendingTitle = "অন্যান্য ডকুমেন্ট"
                                 documentPickerLauncher.launch(arrayOf("*/*"))
                             },
+                            enabled = canEdit,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .weight(1f)
@@ -333,12 +337,14 @@ fun PrivateDocumentsSection(
                                                 )
                                             }
                                         }
-                                        IconButton(onClick = { onRemoveDocument(doc.id) }) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.DeleteOutline,
-                                                contentDescription = "ডকুমেন্ট মুছুন",
-                                                tint = MaterialTheme.colorScheme.error
-                                            )
+                                        if (canEdit) {
+                                            IconButton(onClick = { onRemoveDocument(doc.id) }) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.DeleteOutline,
+                                                    contentDescription = "ডকুমেন্ট মুছুন",
+                                                    tint = MaterialTheme.colorScheme.error
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -366,6 +372,7 @@ fun PrivateDocumentsSection(
                     OutlinedTextField(
                         value = notesDraft,
                         onValueChange = { notesDraft = it },
+                        enabled = canEdit,
                         placeholder = { Text("রুম নম্বর, জরুরি নোট বা ডকুমেন্টের বিবরণ লিখুন...") },
                         minLines = 2,
                         maxLines = 4,
@@ -373,7 +380,7 @@ fun PrivateDocumentsSection(
                             .fillMaxWidth()
                             .testTag("admin_notes_input")
                     )
-                    if (notesDraft != member.adminNotes) {
+                    if (canEdit && notesDraft != member.adminNotes) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.End

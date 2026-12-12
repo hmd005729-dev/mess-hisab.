@@ -27,7 +27,7 @@ class MessRepository(private val context: Context) {
         .build()
 
     private val stateAdapter = moshi.adapter(MessAppStateData::class.java)
-    private val stateKey = stringPreferencesKey("mess_app_state_json_v1")
+    private val stateKey = stringPreferencesKey("mess_app_state_json_v2")
 
     val stateFlow: Flow<MessAppStateData> = context.messDataStore.data.map { prefs ->
         val raw = prefs[stateKey]

@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -29,15 +30,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FamilyRestroom
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.PendingActions
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Remove
@@ -48,6 +57,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -62,6 +72,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -69,6 +80,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -78,10 +90,11 @@ import androidx.compose.ui.unit.dp
 import com.example.data.DayMealRecord
 import com.example.data.MealCell
 import com.example.data.MealSlot
-import com.example.data.MealStatus
+import com.example.data.MemberStatus
 import com.example.data.MessMember
 import com.example.data.MonthlyRates
 import com.example.data.MonthlySummary
+import com.example.data.PaymentLockStatus
 import com.example.util.BengaliFormatters
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -99,11 +112,20 @@ fun MemberProfileScreen(
     unlockedRowDays: Set<Int>,
     isPrivateDocsExpanded: Boolean,
     onBack: () -> Unit,
+    onOpenA4PrintPreview: () -> Unit,
     onSelectYear: (Int) -> Unit,
     onSelectMonth: (Int) -> Unit,
     onEditMember: () -> Unit,
     onDeleteMember: () -> Unit,
-    onEditDepositClick: () -> Unit,
+    onEditDepositAndPrevDueClick: () -> Unit,
+    onSetDepositDeducted: (Boolean) -> Unit,
+    onSaveWhatsAppImoPhone: (String) -> Unit,
+    onSaveMessengerId: (String) -> Unit,
+    onRequestMessengerIdDialog: (MessMember) -> Unit,
+    onShowMessage: (String) -> Unit,
+    onSetPaymentStatus: (PaymentLockStatus) -> Unit,
+    onOpenPayAmountDialog: () -> Unit,
+    onRequestPaymentPinUnlock: () -> Unit,
     onTogglePrivateDocs: () -> Unit,
     onAttachDocument: (category: String, title: String, uri: Uri, isImageHint: Boolean) -> Unit,
     onRemoveDocument: (documentId: String) -> Unit,
@@ -111,15 +133,41 @@ fun MemberProfileScreen(
     onUpdateRates: (morning: Double, lunch: Double, dinner: Double) -> Unit,
     onToggleMasterUnlock: () -> Unit,
     onToggleRowUnlock: (day: Int) -> Unit,
-    onSetMealCellStatus: (day: Int, slot: MealSlot, status: MealStatus) -> Unit,
+    onSetMealCellQuantity: (day: Int, slot: MealSlot, quantity: Int?) -> Unit,
     onLockedCellTapped: () -> Unit,
+    onAddCustomCharge: (name: String, amount: Double, isAddition: Boolean) -> Unit,
+    onSetCustomChargeSign: (chargeId: String, isAddition: Boolean) -> Unit,
+    onDeleteCustomCharge: (chargeId: String) -> Unit,
+    onRequestEntryPageUnlock: () -> Unit,
+    onFinalOkSaveAndLock: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
 
+    val context = LocalContext.current
     val monthName = BengaliFormatters.bengaliMonths[selectedMonthZeroBased]
     val yearBengali = BengaliFormatters.toBengaliNumber(selectedYear)
+    val monthLabel = "$monthName $yearBengali"
     val monthMealsMap = member.mealsByMonth[monthKey].orEmpty()
+
+    val isEntryPageLocked = member.entryLockedByMonth[monthKey] == true
+    val canEditEntries = isAdmin && !isEntryPageLocked
+
+    var whatsAppDraft by remember(member.id, member.whatsappImoPhone) {
+        mutableStateOf(member.whatsappImoPhone)
+    }
+    var messengerDraft by remember(member.id, member.messengerId) {
+        mutableStateOf(member.messengerId)
+    }
+    var morningRateDraft by remember(monthLabel, currentRates.morningRate) {
+        mutableStateOf(BengaliFormatters.formatEditableNumber(currentRates.morningRate))
+    }
+    var lunchRateDraft by remember(monthLabel, currentRates.lunchRate) {
+        mutableStateOf(BengaliFormatters.formatEditableNumber(currentRates.lunchRate))
+    }
+    var dinnerRateDraft by remember(monthLabel, currentRates.dinnerRate) {
+        mutableStateOf(BengaliFormatters.formatEditableNumber(currentRates.dinnerRate))
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -132,7 +180,7 @@ fun MemberProfileScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Back navigation & Admin quick actions
+            // Back navigation, A4 Print/PDF button & Admin actions
             item(key = "top_action_strip") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -150,26 +198,84 @@ fun MemberProfileScreen(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("ফিরে যান")
                     }
-                    if (isAdmin) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = onOpenA4PrintPreview,
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("open_a4_summary_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Image,
+                                contentDescription = "A4 শিট / ছবি",
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("A4 শিট / ছবি", style = MaterialTheme.typography.labelMedium)
+                        }
+
+                        if (isAdmin) {
                             IconButton(
-                                onClick = onEditMember,
+                                onClick = {
+                                    val targetPhone = member.whatsappImoPhone.ifBlank { member.personalPhone }
+                                    val waUrl = BengaliFormatters.formatWhatsAppUrl(targetPhone)
+                                    if (waUrl == null) {
+                                        onShowMessage("বৈধ WhatsApp / মোবাইল নম্বর পাওয়া যায়নি")
+                                    } else {
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(waUrl)))
+                                        }.onFailure {
+                                            onShowMessage("WhatsApp বা ব্রাউজার খোলা যায়নি")
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.testTag("open_whatsapp_profile_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Chat,
+                                    contentDescription = "WhatsApp চ্যাট খুলুন",
+                                    tint = Color(0xFF16A34A)
+                                )
+                            }
+                        }
+
+                        if (isAdmin) {
+                            IconButton(
+                                onClick = {
+                                    if (canEditEntries) onEditMember() else onRequestEntryPageUnlock()
+                                },
+                                enabled = canEditEntries,
                                 modifier = Modifier.testTag("edit_profile_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Edit,
                                     contentDescription = "তথ্য সম্পাদনা",
-                                    tint = MaterialTheme.colorScheme.primary
+                                    tint = if (canEditEntries) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                    }
                                 )
                             }
                             IconButton(
-                                onClick = onDeleteMember,
+                                onClick = {
+                                    if (canEditEntries) onDeleteMember() else onRequestEntryPageUnlock()
+                                },
+                                enabled = canEditEntries,
                                 modifier = Modifier.testTag("delete_profile_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.DeleteOutline,
                                     contentDescription = "সদস্য মুছুন",
-                                    tint = MaterialTheme.colorScheme.error
+                                    tint = if (canEditEntries) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                    }
                                 )
                             }
                         }
@@ -177,7 +283,63 @@ fun MemberProfileScreen(
                 }
             }
 
-            // 1. Top Identity Header (Member Name + Father's Name beside it, Personal & Family phones below)
+            if (isAdmin && isEntryPageLocked) {
+                item(key = "entry_page_lock_banner") {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer
+                        ),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("entry_page_lock_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "এন্ট্রি পেজ লক (🔒) করা আছে",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Text(
+                                    text = "ভুলবশত টাচে কোনো হিসাব বা সংখ্যা পরিবর্তন হবে না।",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                                )
+                            }
+                            Button(
+                                onClick = onRequestEntryPageUnlock,
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.testTag("unlock_entry_page_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LockOpen,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("আনলক করুন", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 1. Top Identity Header
             item(key = "identity_header") {
                 Card(
                     shape = RoundedCornerShape(22.dp),
@@ -205,27 +367,74 @@ fun MemberProfileScreen(
                                 )
                             }
                             Spacer(modifier = Modifier.width(14.dp))
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.weight(1f)
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Text(
-                                    text = member.name,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.align(Alignment.CenterVertically)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = member.name,
+                                            style = MaterialTheme.typography.headlineSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (member.memberStatus == MemberStatus.DEPARTED) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(11.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xFFDC2626))
+                                                    .testTag("profile_departed_red_dot")
+                                            )
+                                        }
+                                    }
+                                    if (isAdmin) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceVariant,
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.align(Alignment.CenterVertically)
+                                        ) {
+                                            Text(
+                                                text = "পিতা: ${member.fatherName}",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                if (isAdmin) {
+                                    MemberQuickChatButtons(
+                                        member = member,
+                                        onRequestMessengerIdDialog = onRequestMessengerIdDialog,
+                                        onShowMessage = onShowMessage,
+                                        compact = false,
+                                        tagPrefix = "profile_chat"
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.testTag("profile_member_address")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LocationOn,
+                                        contentDescription = "ঠিকানা",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
                                     Text(
-                                        text = "পিতা: ${member.fatherName}",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        text = "ঠিকানা: ${member.address.ifBlank { "দেওয়া হয়নি" }}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -246,39 +455,153 @@ fun MemberProfileScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Phone,
-                                        contentDescription = "নিজস্ব মোবাইল নম্বর",
+                                        contentDescription = "মোবাইল নম্বর",
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "নিজস্ব: ${member.personalPhone}",
+                                        text = if (isAdmin) {
+                                            "নিজস্ব: ${member.personalPhone}"
+                                        } else {
+                                            "মোবাইল: ${BengaliFormatters.maskPhoneNumber(member.personalPhone)}"
+                                        },
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.Medium
                                     )
                                 }
                             }
 
-                            Surface(
-                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                            if (isAdmin) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                                    shape = RoundedCornerShape(12.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.FamilyRestroom,
-                                        contentDescription = "পরিবারের মোবাইল নম্বর",
-                                        tint = MaterialTheme.colorScheme.secondary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "পরিবার: ${member.familyPhone}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.FamilyRestroom,
+                                            contentDescription = "পরিবারের মোবাইল নম্বর",
+                                            tint = MaterialTheme.colorScheme.secondary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "পরিবার: ${member.familyPhone}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (isAdmin && member.whatsappImoPhone.isNotBlank()) {
+                                Surface(
+                                    color = Color(0xFFDCFCE7),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.Chat,
+                                            contentDescription = "WhatsApp / Imo নম্বর",
+                                            tint = Color(0xFF166534),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "WhatsApp/Imo: ${member.whatsappImoPhone}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = Color(0xFF166534)
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (isAdmin && member.messengerId.isNotBlank()) {
+                                Surface(
+                                    color = Color(0xFFDBEAFE),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Forum,
+                                            contentDescription = "Messenger আইডি",
+                                            tint = Color(0xFF1E40AF),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Messenger: ${member.messengerId}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = Color(0xFF1E40AF)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (isAdmin) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = whatsAppDraft,
+                                    onValueChange = { whatsAppDraft = it },
+                                    enabled = canEditEntries,
+                                    label = { Text("WhatsApp / Imo নম্বর") },
+                                    placeholder = { Text("০১৭০০-০০০০০০") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("profile_whatsapp_imo_input")
+                                )
+                                FilledTonalButton(
+                                    onClick = { onSaveWhatsAppImoPhone(whatsAppDraft) },
+                                    enabled = canEditEntries,
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                                    modifier = Modifier.testTag("save_whatsapp_imo_button")
+                                ) {
+                                    Text("সেভ")
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = messengerDraft,
+                                    onValueChange = { messengerDraft = it },
+                                    enabled = canEditEntries,
+                                    label = { Text("Messenger আইডি / লিংক") },
+                                    placeholder = { Text("sakib.islam বা m.me/sakib.islam") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("profile_messenger_id_input")
+                                )
+                                FilledTonalButton(
+                                    onClick = { onSaveMessengerId(messengerDraft) },
+                                    enabled = canEditEntries,
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                                    modifier = Modifier.testTag("save_messenger_id_button")
+                                ) {
+                                    Text("সেভ")
                                 }
                             }
                         }
@@ -286,132 +609,339 @@ fun MemberProfileScreen(
                 }
             }
 
-            // 2. Financial Status Row (জমা ও বাকির খাতা) — Two clean side-by-side summary cards
+            // 2. Financial Status Grid: জমা, আগের বাকি, নতুন বাকি, মোট বিল
             item(key = "financial_status_row") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    // Card 1: জমা (Deposit)
-                    Card(
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .let {
-                                if (isAdmin) it.clickable(onClick = onEditDepositClick) else it
-                            }
-                            .testTag("deposit_summary_card")
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        // জমা (Deposit)
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .let {
+                                    if (canEditEntries) it.clickable(onClick = onEditDepositAndPrevDueClick) else it
+                                }
+                                .testTag("deposit_summary_card")
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AccountBalanceWallet,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "জমা",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AccountBalanceWallet,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "জমা",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+                                    if (isAdmin) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = "সম্পাদনা",
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
-                                if (isAdmin) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Edit,
-                                        contentDescription = "জমা সম্পাদনা",
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
+                                Text(
+                                    text = BengaliFormatters.formatTaka(summary.deposit),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    text = if (isAdmin) "ট্যাপ করে জমা পরিবর্তন করুন" else "$monthName মাসের জমা",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                )
                             }
-                            Text(
-                                text = BengaliFormatters.formatTaka(summary.deposit),
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = if (isAdmin) "সম্পাদনা করতে ট্যাপ করুন" else "$monthName মাসের জমা",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                            )
+                        }
+
+                        // আগের বাকি (Previous Due)
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .let {
+                                    if (canEditEntries) it.clickable(onClick = onEditDepositAndPrevDueClick) else it
+                                }
+                                .testTag("previous_due_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.History,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "আগের বাকি",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
+                                    if (isAdmin) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = "সম্পাদনা",
+                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = BengaliFormatters.formatTaka(summary.previousDue),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Text(
+                                    text = if (summary.isPreviousDueAutoRolledOver) {
+                                        "পূর্ববর্তী মাসের বকেয়া (স্বয়ংক্রিয়)"
+                                    } else {
+                                        "পূর্ববর্তী মাসের বকেয়া"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                                )
+                            }
                         }
                     }
+                }
+            }
 
-                    // Card 2: বাকির খাতা (Due Ledger)
-                    val isDue = summary.dueAmount > 0.01
-                    val containerColor = if (isDue) {
-                        MaterialTheme.colorScheme.errorContainer
-                    } else {
-                        MaterialTheme.colorScheme.tertiaryContainer
-                    }
-                    val contentColor = if (isDue) {
-                        MaterialTheme.colorScheme.onErrorContainer
-                    } else {
-                        MaterialTheme.colorScheme.onTertiaryContainer
-                    }
-
-                    Card(
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = containerColor),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("due_summary_card")
+            // 3. One-Tap 30-Day Payment Lock Card (পেইড / বকেয়া / পেইড হয়নি)
+            item(key = "payment_lock_card") {
+                val isPaid = summary.paymentStatus == PaymentLockStatus.PAID
+                val isLocked = summary.isPaymentLocked
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isPaid) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                        else MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    imageVector = Icons.Rounded.ReceiptLong,
+                                    imageVector = if (isPaid) Icons.Rounded.CheckCircle else Icons.Rounded.PendingActions,
                                     contentDescription = null,
-                                    tint = contentColor,
-                                    modifier = Modifier.size(18.dp)
+                                    tint = if (isPaid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "বাকির খাতা",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = contentColor
-                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column {
+                                    Text(
+                                        text = "৩০ দিনের পেমেন্ট অবস্থা ($monthName)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = if (isLocked) {
+                                            "স্ট্যাটাস লক করা আছে (পরিবর্তনের জন্য অ্যাডমিন পিন প্রয়োজন)"
+                                        } else {
+                                            "ট্যাপ করলে স্ট্যাটাস স্বয়ংক্রিয়ভাবে লক হবে"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
-                            Text(
-                                text = BengaliFormatters.formatTaka(kotlin.math.abs(summary.dueAmount)),
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = contentColor
-                            )
-                            Text(
-                                text = if (isDue) "মোট বাকি রয়েছে" else if (summary.dueAmount < -0.01) "অগ্রিম জমা রয়েছে" else "সম্পূর্ণ পরিশোধিত",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = contentColor.copy(alpha = 0.85f)
-                            )
+                            if (canEditEntries && isLocked) {
+                                OutlinedButton(
+                                    onClick = onRequestPaymentPinUnlock,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.testTag("unlock_payment_pin_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LockOpen,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("পিন দিয়ে আনলক", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+
+                        // Shows how much paid & remaining right inside the Pay card
+                        val cashPaid = if (summary.isDepositDeducted) {
+                            (summary.paidAmount - summary.deposit).coerceAtLeast(0.0)
+                        } else {
+                            summary.paidAmount
+                        }
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .let {
+                                    if (canEditEntries && !isLocked) it.clickable(onClick = onOpenPayAmountDialog) else it
+                                }
+                                .testTag("payment_paid_amount_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "পেইড করেছে: ${BengaliFormatters.formatTaka(cashPaid)}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF047857)
+                                    )
+                                    if (summary.unpaidAmount > 0.01) {
+                                        Text(
+                                            text = "বাকি রয়েছে: ${BengaliFormatters.formatTaka(summary.unpaidAmount)}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                                if (canEditEntries && !isLocked) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = "পেইড টাকা লিখুন",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = "লিখুন",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            val canTapPayment = canEditEntries && !isLocked
+                            Button(
+                                onClick = {
+                                    if (canTapPayment) onOpenPayAmountDialog()
+                                    else if (canEditEntries && isLocked) onRequestPaymentPinUnlock()
+                                },
+                                enabled = canEditEntries,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (isPaid) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                    contentColor = if (isPaid) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("payment_paid_button")
+                            ) {
+                                if (isPaid && isLocked) {
+                                    Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                }
+                                Text("পেইড (Paid)")
+                            }
+
+                            Button(
+                                onClick = {
+                                    if (canTapPayment) onSetPaymentStatus(PaymentLockStatus.UNPAID)
+                                    else if (canEditEntries && isLocked) onRequestPaymentPinUnlock()
+                                },
+                                enabled = canEditEntries,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (!isPaid) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                    contentColor = if (!isPaid) {
+                                        MaterialTheme.colorScheme.onError
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("payment_unpaid_button")
+                            ) {
+                                if (!isPaid && isLocked) {
+                                    Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                }
+                                Text("বকেয়া / পেইড হয়নি")
+                            }
                         }
                     }
                 }
             }
 
-            // 3. Admin-Only Private Document Section
+            // 4. Admin-Only Private Document Section
             item(key = "private_documents_section") {
                 PrivateDocumentsSection(
                     member = member,
                     isAdmin = isAdmin,
+                    canEdit = canEditEntries,
                     isExpanded = isPrivateDocsExpanded,
                     onToggleExpand = onTogglePrivateDocs,
                     onAttachDocument = onAttachDocument,
@@ -420,7 +950,7 @@ fun MemberProfileScreen(
                 )
             }
 
-            // 4. Month & Year Selector
+            // 5. Month & Year Selector
             item(key = "month_year_selector") {
                 Card(
                     shape = RoundedCornerShape(18.dp),
@@ -483,17 +1013,23 @@ fun MemberProfileScreen(
                 }
             }
 
-            // 5. Meal Rates Card (Directly above the Daily Attendance Table)
+            // 6. Meal Rates Card
             item(key = "meal_rates_section") {
                 MealRatesCard(
-                    monthLabel = "$monthName $yearBengali",
+                    monthLabel = monthLabel,
                     rates = currentRates,
-                    isAdmin = isAdmin,
+                    morningText = morningRateDraft,
+                    onMorningTextChange = { morningRateDraft = it },
+                    lunchText = lunchRateDraft,
+                    onLunchTextChange = { lunchRateDraft = it },
+                    dinnerText = dinnerRateDraft,
+                    onDinnerTextChange = { dinnerRateDraft = it },
+                    canEdit = canEditEntries,
                     onUpdateRates = onUpdateRates
                 )
             }
 
-            // 6. Sequential Daily Meal Table Header & Master Unlock Toggle
+            // 7. Sequential Daily Meal Table Header & Master Unlock Toggle
             item(key = "daily_table_header") {
                 Card(
                     shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 4.dp, bottomEnd = 4.dp),
@@ -509,15 +1045,15 @@ fun MemberProfileScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "দৈনিক মিল শিট ($monthName)",
+                                    text = "দৈনিক মিল সংখ্যা শিট ($monthName)",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     text = if (isAdmin) {
-                                        "টিক (✓) বা ক্রস (✕) দিলে ঘরটি স্বয়ংক্রিয়ভাবে লক (🔒) হবে"
+                                        "১ বেলা খেলে টিক (✓), না খেলে ক্রস (✕), একাধিক হলে ✓২/✓৩ — লিখলেই লক (🔒) হবে"
                                     } else {
-                                        "শুধুমাত্র দেখার মোড — পরিবর্তনের জন্য অ্যাডমিন লগইন প্রয়োজন"
+                                        "শুধুমাত্র দেখার মোড — ১ বেলা = ✓, না খেলে = ✕"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -527,6 +1063,7 @@ fun MemberProfileScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Button(
                                     onClick = onToggleMasterUnlock,
+                                    enabled = canEditEntries,
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = if (isSheetMasterUnlocked) {
                                             MaterialTheme.colorScheme.secondary
@@ -554,7 +1091,6 @@ fun MemberProfileScreen(
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        // Column headers
                         Surface(
                             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
                             shape = RoundedCornerShape(10.dp),
@@ -616,7 +1152,7 @@ fun MemberProfileScreen(
                 }
             }
 
-            // Sequential Daily Rows (1 to 30/31)
+            // Sequential Daily Rows
             items(count = daysInMonth, key = { idx -> "day_${monthKey}_${idx + 1}" }) { idx ->
                 val day = idx + 1
                 val record = monthMealsMap[day.toString()] ?: DayMealRecord()
@@ -625,20 +1161,146 @@ fun MemberProfileScreen(
                 DailyMealRowItem(
                     day = day,
                     record = record,
-                    isAdmin = isAdmin,
+                    showLockColumn = isAdmin,
+                    canEdit = canEditEntries,
                     isRowUnlocked = isRowUnlocked,
                     onToggleRowUnlock = { onToggleRowUnlock(day) },
-                    onSelectStatus = { slot, status -> onSetMealCellStatus(day, slot, status) },
+                    onSetQuantity = { slot, qty -> onSetMealCellQuantity(day, slot, qty) },
                     onLockedTap = onLockedCellTapped
                 )
             }
 
-            // 7. Monthly Summary Card at the bottom
+            // 8. Monthly Summary Footer
             item(key = "monthly_summary_footer") {
                 MonthlySummaryCard(
-                    monthLabel = "$monthName $yearBengali",
-                    summary = summary
+                    monthLabel = monthLabel,
+                    summary = summary,
+                    isAdmin = isAdmin,
+                    canEdit = canEditEntries,
+                    onEditFinancialFields = onEditDepositAndPrevDueClick,
+                    onSetDepositDeducted = onSetDepositDeducted,
+                    onAddCustomCharge = onAddCustomCharge,
+                    onSetCustomChargeSign = onSetCustomChargeSign,
+                    onDeleteCustomCharge = onDeleteCustomCharge
                 )
+            }
+
+            // 9. Final OK / Save & Accidental-Touch Lock Footer (Admin Only)
+            if (isAdmin) {
+                item(key = "final_ok_save_footer") {
+                    if (!isEntryPageLocked) {
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 18.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "সকল এন্ট্রি সংরক্ষণ ও পেজ লক",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    text = "সব তথ্য ও হিসাব দেওয়ার পর নিচের বাটনে চাপ দিলে সব পরিবর্তন সংরক্ষিত হয়ে পুরো পেজটি লক (🔒) হয়ে যাবে, ফলে ভুলবশত টাচে কোনো তথ্য বদলাবে না।",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                )
+                                Button(
+                                    onClick = {
+                                        if (whatsAppDraft.trim() != member.whatsappImoPhone.trim()) {
+                                            onSaveWhatsAppImoPhone(whatsAppDraft)
+                                        }
+                                        if (messengerDraft.trim() != member.messengerId.trim()) {
+                                            onSaveMessengerId(messengerDraft)
+                                        }
+                                        val parsedM = BengaliFormatters.parsePositiveDouble(morningRateDraft) ?: currentRates.morningRate
+                                        val parsedL = BengaliFormatters.parsePositiveDouble(lunchRateDraft) ?: currentRates.lunchRate
+                                        val parsedD = BengaliFormatters.parsePositiveDouble(dinnerRateDraft) ?: currentRates.dinnerRate
+                                        if (kotlin.math.abs(parsedM - currentRates.morningRate) > 0.001 ||
+                                            kotlin.math.abs(parsedL - currentRates.lunchRate) > 0.001 ||
+                                            kotlin.math.abs(parsedD - currentRates.dinnerRate) > 0.001
+                                        ) {
+                                            onUpdateRates(parsedM, parsedL, parsedD)
+                                        }
+                                        onFinalOkSaveAndLock()
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    contentPadding = PaddingValues(vertical = 14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("final_ok_save_lock_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "OK / সংরক্ষণ করুন",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 18.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "সকল তথ্য সংরক্ষিত ও লক করা আছে",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = onRequestEntryPageUnlock,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("bottom_unlock_entry_page_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LockOpen,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("অ্যাডমিন পিন দিয়ে আনলক করুন")
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -689,19 +1351,15 @@ private fun YearDropdownButton(
 private fun MealRatesCard(
     monthLabel: String,
     rates: MonthlyRates,
-    isAdmin: Boolean,
+    morningText: String,
+    onMorningTextChange: (String) -> Unit,
+    lunchText: String,
+    onLunchTextChange: (String) -> Unit,
+    dinnerText: String,
+    onDinnerTextChange: (String) -> Unit,
+    canEdit: Boolean,
     onUpdateRates: (morning: Double, lunch: Double, dinner: Double) -> Unit
 ) {
-    var morningText by remember(monthLabel, rates.morningRate) {
-        mutableStateOf(BengaliFormatters.formatEditableNumber(rates.morningRate))
-    }
-    var lunchText by remember(monthLabel, rates.lunchRate) {
-        mutableStateOf(BengaliFormatters.formatEditableNumber(rates.lunchRate))
-    }
-    var dinnerText by remember(monthLabel, rates.dinnerRate) {
-        mutableStateOf(BengaliFormatters.formatEditableNumber(rates.dinnerRate))
-    }
-
     val parsedMorning = BengaliFormatters.parsePositiveDouble(morningText) ?: rates.morningRate
     val parsedLunch = BengaliFormatters.parsePositiveDouble(lunchText) ?: rates.lunchRate
     val parsedDinner = BengaliFormatters.parsePositiveDouble(dinnerText) ?: rates.dinnerRate
@@ -738,7 +1396,7 @@ private fun MealRatesCard(
                         fontWeight = FontWeight.Bold
                     )
                 }
-                if (isAdmin && hasPendingChanges) {
+                if (canEdit && hasPendingChanges) {
                     Button(
                         onClick = { onUpdateRates(parsedMorning, parsedLunch, parsedDinner) },
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
@@ -757,8 +1415,8 @@ private fun MealRatesCard(
                 RateInputBox(
                     label = "সকালের রেট (৳)",
                     value = morningText,
-                    enabled = isAdmin,
-                    onValueChange = { morningText = it },
+                    enabled = canEdit,
+                    onValueChange = onMorningTextChange,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("morning_rate_input")
@@ -766,8 +1424,8 @@ private fun MealRatesCard(
                 RateInputBox(
                     label = "দুপুরের রেট (৳)",
                     value = lunchText,
-                    enabled = isAdmin,
-                    onValueChange = { lunchText = it },
+                    enabled = canEdit,
+                    onValueChange = onLunchTextChange,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("lunch_rate_input")
@@ -775,8 +1433,8 @@ private fun MealRatesCard(
                 RateInputBox(
                     label = "রাতের রেট (৳)",
                     value = dinnerText,
-                    enabled = isAdmin,
-                    onValueChange = { dinnerText = it },
+                    enabled = canEdit,
+                    onValueChange = onDinnerTextChange,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("dinner_rate_input")
@@ -817,10 +1475,11 @@ private fun RateInputBox(
 private fun DailyMealRowItem(
     day: Int,
     record: DayMealRecord,
-    isAdmin: Boolean,
+    showLockColumn: Boolean,
+    canEdit: Boolean,
     isRowUnlocked: Boolean,
     onToggleRowUnlock: () -> Unit,
-    onSelectStatus: (MealSlot, MealStatus) -> Unit,
+    onSetQuantity: (MealSlot, Int?) -> Unit,
     onLockedTap: () -> Unit
 ) {
     val hasAnyLockedCell = record.morning.isLocked || record.lunch.isLocked || record.dinner.isLocked
@@ -840,7 +1499,6 @@ private fun DailyMealRowItem(
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Date column
             Text(
                 text = BengaliFormatters.toBengaliDayPadded(day),
                 style = MaterialTheme.typography.titleSmall,
@@ -850,52 +1508,48 @@ private fun DailyMealRowItem(
                 modifier = Modifier.weight(0.95f)
             )
 
-            // Morning cell
-            MealCellButton(
+            MealQuantityCellButton(
                 cell = record.morning,
-                isAdmin = isAdmin,
+                canEdit = canEdit,
                 isRowUnlocked = isRowUnlocked,
                 testTag = "meal_cell_${day}_morning",
-                onSelectStatus = { onSelectStatus(MealSlot.MORNING, it) },
+                onSetQuantity = { onSetQuantity(MealSlot.MORNING, it) },
                 onLockedTap = onLockedTap,
                 modifier = Modifier
                     .weight(1f)
                     .padding(horizontal = 3.dp)
             )
 
-            // Lunch cell
-            MealCellButton(
+            MealQuantityCellButton(
                 cell = record.lunch,
-                isAdmin = isAdmin,
+                canEdit = canEdit,
                 isRowUnlocked = isRowUnlocked,
                 testTag = "meal_cell_${day}_lunch",
-                onSelectStatus = { onSelectStatus(MealSlot.LUNCH, it) },
+                onSetQuantity = { onSetQuantity(MealSlot.LUNCH, it) },
                 onLockedTap = onLockedTap,
                 modifier = Modifier
                     .weight(1f)
                     .padding(horizontal = 3.dp)
             )
 
-            // Dinner cell
-            MealCellButton(
+            MealQuantityCellButton(
                 cell = record.dinner,
-                isAdmin = isAdmin,
+                canEdit = canEdit,
                 isRowUnlocked = isRowUnlocked,
                 testTag = "meal_cell_${day}_dinner",
-                onSelectStatus = { onSelectStatus(MealSlot.DINNER, it) },
+                onSetQuantity = { onSetQuantity(MealSlot.DINNER, it) },
                 onLockedTap = onLockedTap,
                 modifier = Modifier
                     .weight(1f)
                     .padding(horizontal = 3.dp)
             )
 
-            // Daily total
             Box(
                 modifier = Modifier.weight(0.75f),
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
-                    color = if (record.totalPresentCount > 0) {
+                    color = if (record.totalPortions > 0) {
                         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
                     } else {
                         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
@@ -903,10 +1557,10 @@ private fun DailyMealRowItem(
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
-                        text = BengaliFormatters.toBengaliNumber(record.totalPresentCount),
+                        text = BengaliFormatters.toBengaliNumber(record.totalPortions),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = if (record.totalPresentCount > 0) {
+                        color = if (record.totalPortions > 0) {
                             MaterialTheme.colorScheme.onPrimaryContainer
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -916,8 +1570,7 @@ private fun DailyMealRowItem(
                 }
             }
 
-            // Per-row unlock toggle for Admins
-            if (isAdmin) {
+            if (showLockColumn) {
                 Box(
                     modifier = Modifier.width(40.dp),
                     contentAlignment = Alignment.Center
@@ -925,6 +1578,7 @@ private fun DailyMealRowItem(
                     if (hasAnyLockedCell) {
                         IconButton(
                             onClick = onToggleRowUnlock,
+                            enabled = canEdit,
                             modifier = Modifier
                                 .size(36.dp)
                                 .testTag("row_unlock_$day")
@@ -954,38 +1608,42 @@ private fun DailyMealRowItem(
 }
 
 @Composable
-private fun MealCellButton(
+private fun MealQuantityCellButton(
     cell: MealCell,
-    isAdmin: Boolean,
+    canEdit: Boolean,
     isRowUnlocked: Boolean,
     testTag: String,
-    onSelectStatus: (MealStatus) -> Unit,
+    onSetQuantity: (Int?) -> Unit,
     onLockedTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    var draftQuantity by remember(cell.quantity, menuExpanded) {
+        mutableIntStateOf(cell.quantity ?: 1)
+    }
 
-    val canEditCell = isAdmin && (!cell.isLocked || isRowUnlocked)
+    val canEditCell = canEdit && (!cell.isLocked || isRowUnlocked)
+    val qty = cell.quantity
 
     val bgColor: Color
     val contentColor: Color
     val borderColor: Color
 
-    when (cell.status) {
-        MealStatus.PRESENT -> {
-            bgColor = MaterialTheme.colorScheme.primaryContainer
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+    when {
+        qty == null -> {
+            bgColor = MaterialTheme.colorScheme.surface
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+            borderColor = MaterialTheme.colorScheme.outlineVariant
         }
-        MealStatus.ABSENT -> {
+        qty == 0 -> {
             bgColor = MaterialTheme.colorScheme.errorContainer
             contentColor = MaterialTheme.colorScheme.onErrorContainer
             borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.4f)
         }
-        MealStatus.UNMARKED -> {
-            bgColor = MaterialTheme.colorScheme.surface
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-            borderColor = MaterialTheme.colorScheme.outlineVariant
+        else -> {
+            bgColor = MaterialTheme.colorScheme.primaryContainer
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
         }
     }
 
@@ -1009,7 +1667,7 @@ private fun MealCellButton(
                     },
                     shape = RoundedCornerShape(10.dp)
                 )
-                .clickable(enabled = isAdmin) {
+                .clickable(enabled = canEdit) {
                     if (canEditCell) {
                         menuExpanded = true
                     } else {
@@ -1023,29 +1681,43 @@ private fun MealCellButton(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
-                when (cell.status) {
-                    MealStatus.PRESENT -> {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = "মিল চালু",
-                            tint = contentColor,
-                            modifier = Modifier.size(18.dp)
+                when {
+                    qty == null -> {
+                        Text(
+                            text = "—",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = contentColor
                         )
                     }
-                    MealStatus.ABSENT -> {
+                    qty == 0 -> {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "মিল বন্ধ",
+                            contentDescription = "খায়নি (✕)",
                             tint = contentColor,
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                    MealStatus.UNMARKED -> {
+                    qty == 1 -> {
                         Icon(
-                            imageVector = Icons.Rounded.Remove,
-                            contentDescription = "ফাঁকা",
-                            tint = contentColor.copy(alpha = 0.6f),
-                            modifier = Modifier.size(16.dp)
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "১ বেলা খেয়েছে (✓)",
+                            tint = contentColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    else -> {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "একাধিক মিল",
+                            tint = contentColor,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = BengaliFormatters.toBengaliNumber(qty),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = contentColor
                         )
                     }
                 }
@@ -1059,36 +1731,83 @@ private fun MealCellButton(
                         } else {
                             contentColor.copy(alpha = 0.7f)
                         },
-                        modifier = Modifier.size(11.dp)
+                        modifier = Modifier.size(10.dp)
                     )
                 }
             }
         }
 
+        // Quick Tick (1 meal) / Cross (0 meals) + Multi-portion Stepper Dropdown Menu
         DropdownMenu(
             expanded = menuExpanded,
             onDismissRequest = { menuExpanded = false }
         ) {
             DropdownMenuItem(
-                text = { Text("✓  টিক (মিল চালু ও লক)") },
+                text = { Text("✓  খেয়েছে (১ মিল ও লক)") },
                 onClick = {
                     menuExpanded = false
-                    onSelectStatus(MealStatus.PRESENT)
+                    onSetQuantity(1)
                 }
             )
             DropdownMenuItem(
-                text = { Text("✕  ক্রস (মিল বন্ধ ও লক)") },
+                text = { Text("✕  খায়নি (০ মিল ও লক)") },
                 onClick = {
                     menuExpanded = false
-                    onSelectStatus(MealStatus.ABSENT)
+                    onSetQuantity(0)
                 }
             )
-            if (cell.status != MealStatus.UNMARKED) {
+            HorizontalDivider()
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "একাধিক মিল হলে সংখ্যা দিন:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { if (draftQuantity > 0) draftQuantity-- },
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(Icons.Rounded.Remove, contentDescription = "কমান")
+                    }
+                    Text(
+                        text = BengaliFormatters.toBengaliNumber(draftQuantity),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.width(36.dp)
+                    )
+                    OutlinedButton(
+                        onClick = { if (draftQuantity < 20) draftQuantity++ },
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = "বাড়ান")
+                    }
+                    Button(
+                        onClick = {
+                            menuExpanded = false
+                            onSetQuantity(draftQuantity)
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text("সেভ (🔒)")
+                    }
+                }
+            }
+            if (cell.quantity != null) {
                 DropdownMenuItem(
                     text = { Text("—  ফাঁকা করুন (আনলক)") },
                     onClick = {
                         menuExpanded = false
-                        onSelectStatus(MealStatus.UNMARKED)
+                        onSetQuantity(null)
                     }
                 )
             }
@@ -1099,9 +1818,19 @@ private fun MealCellButton(
 @Composable
 private fun MonthlySummaryCard(
     monthLabel: String,
-    summary: MonthlySummary
+    summary: MonthlySummary,
+    isAdmin: Boolean,
+    canEdit: Boolean,
+    onEditFinancialFields: () -> Unit,
+    onSetDepositDeducted: (Boolean) -> Unit,
+    onAddCustomCharge: (name: String, amount: Double, isAddition: Boolean) -> Unit,
+    onSetCustomChargeSign: (chargeId: String, isAddition: Boolean) -> Unit,
+    onDeleteCustomCharge: (chargeId: String) -> Unit
 ) {
-    val isDue = summary.dueAmount > 0.01
+    val isDue = summary.totalBalanceDue > 0.01
+    var customNameInput by remember { mutableStateOf("") }
+    var customAmountInput by remember { mutableStateOf("") }
+    var customInputError by remember { mutableStateOf<String?>(null) }
 
     Card(
         shape = RoundedCornerShape(20.dp),
@@ -1125,64 +1854,399 @@ private fun MonthlySummaryCard(
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            SummaryRowItem("মোট সকালের মিল", BengaliFormatters.toBengaliNumber(summary.morningCount))
-            SummaryRowItem("মোট দুপুরের মিল", BengaliFormatters.toBengaliNumber(summary.lunchCount))
-            SummaryRowItem("মোট রাতের মিল", BengaliFormatters.toBengaliNumber(summary.dinnerCount))
+            // Feature 1: Detailed Meal Breakdown (Count × Rate = Total)
+            SummaryRowItem(
+                label = "মোট সকালের মিল",
+                value = "${BengaliFormatters.toBengaliNumber(summary.morningCount)} × ${BengaliFormatters.formatTaka(summary.morningRate)} = ${BengaliFormatters.formatTaka(summary.morningTotal)}"
+            )
+            SummaryRowItem(
+                label = "মোট দুপুরের মিল",
+                value = "${BengaliFormatters.toBengaliNumber(summary.lunchCount)} × ${BengaliFormatters.formatTaka(summary.lunchRate)} = ${BengaliFormatters.formatTaka(summary.lunchTotal)}"
+            )
+            SummaryRowItem(
+                label = "মোট রাতের মিল",
+                value = "${BengaliFormatters.toBengaliNumber(summary.dinnerCount)} × ${BengaliFormatters.formatTaka(summary.dinnerRate)} = ${BengaliFormatters.formatTaka(summary.dinnerTotal)}"
+            )
+
+            // Feature 2: Custom Editable "অন্যান্য খরচ" (Other Expenses) with Add (+) and Subtract (-)
+            if (isAdmin || summary.customCharges.isNotEmpty()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("custom_expenses_section")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "অন্যান্য খরচ (বাড়ি ভাড়া, ওয়াইফাই ইত্যাদি)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (summary.customCharges.isNotEmpty()) {
+                                val netPrefix = if (summary.customNetTotal >= 0) "+" else ""
+                                Text(
+                                    text = "$netPrefix${BengaliFormatters.formatTaka(summary.customNetTotal)}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (summary.customNetTotal >= 0) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.error
+                                    }
+                                )
+                            }
+                        }
+
+                        if (summary.customCharges.isEmpty()) {
+                            Text(
+                                text = "কোনো অতিরিক্ত খরচ বা কর্তন যোগ করা হয়নি।",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            summary.customCharges.forEach { charge ->
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surface,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = charge.name,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = if (charge.isAddition) {
+                                                    "+ ${BengaliFormatters.formatTaka(charge.amount)} (যোগ)"
+                                                } else {
+                                                    "− ${BengaliFormatters.formatTaka(charge.amount)} (বিয়োগ)"
+                                                },
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (charge.isAddition) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.error
+                                                }
+                                            )
+                                        }
+
+                                        if (canEdit) {
+                                            OutlinedButton(
+                                                onClick = { onSetCustomChargeSign(charge.id, true) },
+                                                contentPadding = PaddingValues(0.dp),
+                                                colors = ButtonDefaults.outlinedButtonColors(
+                                                    containerColor = if (charge.isAddition) {
+                                                        MaterialTheme.colorScheme.primaryContainer
+                                                    } else {
+                                                        Color.Transparent
+                                                    },
+                                                    contentColor = if (charge.isAddition) {
+                                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    }
+                                                ),
+                                                modifier = Modifier
+                                                    .size(36.dp)
+                                                    .testTag("custom_charge_plus_${charge.id}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Add,
+                                                    contentDescription = "বিলের সাথে যোগ (+)",
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                            OutlinedButton(
+                                                onClick = { onSetCustomChargeSign(charge.id, false) },
+                                                contentPadding = PaddingValues(0.dp),
+                                                colors = ButtonDefaults.outlinedButtonColors(
+                                                    containerColor = if (!charge.isAddition) {
+                                                        MaterialTheme.colorScheme.errorContainer
+                                                    } else {
+                                                        Color.Transparent
+                                                    },
+                                                    contentColor = if (!charge.isAddition) {
+                                                        MaterialTheme.colorScheme.onErrorContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    }
+                                                ),
+                                                modifier = Modifier
+                                                    .size(36.dp)
+                                                    .testTag("custom_charge_minus_${charge.id}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Remove,
+                                                    contentDescription = "বিল থেকে বিয়োগ (-)",
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { onDeleteCustomCharge(charge.id) },
+                                                modifier = Modifier
+                                                    .size(36.dp)
+                                                    .testTag("custom_charge_delete_${charge.id}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.DeleteOutline,
+                                                    contentDescription = "মুছে ফেলুন",
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (isAdmin) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = customNameInput,
+                                    onValueChange = {
+                                        customNameInput = it
+                                        customInputError = null
+                                    },
+                                    enabled = canEdit,
+                                    label = { Text("খরচের নাম") },
+                                    placeholder = { Text("বাড়ি ভাড়া, ওয়াইফাই...") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .weight(1.35f)
+                                        .testTag("custom_charge_name_input")
+                                )
+                                OutlinedTextField(
+                                    value = customAmountInput,
+                                    onValueChange = {
+                                        customAmountInput = it
+                                        customInputError = null
+                                    },
+                                    enabled = canEdit,
+                                    label = { Text("টাকা (৳)") },
+                                    placeholder = { Text("৫০০") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier
+                                        .weight(0.95f)
+                                        .testTag("custom_charge_amount_input")
+                                )
+                            }
+                            if (customInputError != null) {
+                                Text(
+                                    text = customInputError!!,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        val amt = BengaliFormatters.parsePositiveDouble(customAmountInput)
+                                        if (customNameInput.isBlank() || amt == null || amt <= 0.0) {
+                                            customInputError = "খরচের নাম ও সঠিক টাকা লিখুন।"
+                                        } else {
+                                            onAddCustomCharge(customNameInput, amt, true)
+                                            customNameInput = ""
+                                            customAmountInput = ""
+                                        }
+                                    },
+                                    enabled = canEdit,
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("custom_charge_add_plus_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("যোগ করুন (+)", style = MaterialTheme.typography.labelMedium)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val amt = BengaliFormatters.parsePositiveDouble(customAmountInput)
+                                        if (customNameInput.isBlank() || amt == null || amt <= 0.0) {
+                                            customInputError = "খরচের নাম ও সঠিক টাকা লিখুন।"
+                                        } else {
+                                            onAddCustomCharge(customNameInput, amt, false)
+                                            customNameInput = ""
+                                            customAmountInput = ""
+                                        }
+                                    },
+                                    enabled = canEdit,
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.error
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("custom_charge_add_minus_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Remove,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("বিয়োগ করুন (−)", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            SummaryRowItem(
-                label = "সর্বমোট মিল",
-                value = BengaliFormatters.toBengaliNumber(summary.totalMeals),
-                isHighlighted = true
+            EditableSummaryRowItem(
+                label = if (summary.isPreviousDueAutoRolledOver) "আগের বাকি (স্বয়ংক্রিয় রোলওভার)" else "আগের বাকি (৳)",
+                value = BengaliFormatters.formatTaka(summary.previousDue),
+                valueColor = MaterialTheme.colorScheme.secondary,
+                isEditable = canEdit,
+                onEditClick = onEditFinancialFields,
+                modifier = Modifier.testTag("summary_edit_prev_due_row")
             )
             SummaryRowItem(
-                label = "মোট বিল (৳)",
-                value = BengaliFormatters.formatTaka(summary.totalBill),
-                isHighlighted = true
-            )
-            SummaryRowItem(
-                label = "জমা (৳)",
-                value = BengaliFormatters.formatTaka(summary.deposit),
+                label = "সর্বমোট প্রদেয় (মিল বিল + আগের বাকি)",
+                value = "${BengaliFormatters.formatTaka(summary.totalBill)} + ${BengaliFormatters.formatTaka(summary.previousDue)} = ${BengaliFormatters.formatTaka(summary.totalPayable)}",
+                isHighlighted = true,
                 valueColor = MaterialTheme.colorScheme.primary
             )
+            val cashPaidInSummary = if (summary.isDepositDeducted) {
+                (summary.paidAmount - summary.deposit).coerceAtLeast(0.0)
+            } else {
+                summary.paidAmount
+            }
+            if (cashPaidInSummary > 0.01) {
+                SummaryRowItem(
+                    label = "পেইড করেছে (−)",
+                    value = "− ${BengaliFormatters.formatTaka(cashPaidInSummary)}",
+                    valueColor = Color(0xFF047857)
+                )
+            }
+            if (summary.isDepositDeducted) {
+                SummaryRowItem(
+                    label = "জমা থেকে বিয়োগ (−)",
+                    value = "− ${BengaliFormatters.formatTaka(summary.deposit)}",
+                    valueColor = Color(0xFF047857)
+                )
+            }
+            if (cashPaidInSummary > 0.01 || summary.isDepositDeducted || summary.isNewDueOverridden) {
+                EditableSummaryRowItem(
+                    label = if (summary.isNewDueOverridden) "মোট বাকি (ম্যানুয়াল)" else "মোট বাকি (৳)",
+                    value = BengaliFormatters.formatTaka(summary.totalBalanceDue),
+                    valueColor = if (summary.totalBalanceDue > 0.01) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    isEditable = canEdit,
+                    onEditClick = onEditFinancialFields,
+                    modifier = Modifier.testTag("summary_edit_new_due_row")
+                )
+            }
 
+            // Separate "জমা আছে" section displayed below
             Surface(
-                color = if (isDue) {
-                    MaterialTheme.colorScheme.errorContainer
-                } else {
-                    MaterialTheme.colorScheme.tertiaryContainer
-                },
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("deposit_available_card")
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = if (isDue) "বাকির খাতা (৳)" else "বাকির খাতা (অগ্রিম/পরিশোধিত)",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isDue) {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        } else {
-                            MaterialTheme.colorScheme.onTertiaryContainer
-                        }
+                    EditableSummaryRowItem(
+                        label = "জমা আছে",
+                        value = BengaliFormatters.formatTaka(summary.deposit),
+                        valueColor = MaterialTheme.colorScheme.primary,
+                        isEditable = canEdit,
+                        onEditClick = onEditFinancialFields,
+                        modifier = Modifier.testTag("summary_edit_deposit_row")
                     )
-                    Text(
-                        text = BengaliFormatters.formatTaka(kotlin.math.abs(summary.dueAmount)),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isDue) {
-                            MaterialTheme.colorScheme.onErrorContainer
+
+                    if (isAdmin) {
+                        if (!summary.isDepositDeducted) {
+                            OutlinedButton(
+                                onClick = { onSetDepositDeducted(true) },
+                                enabled = canEdit,
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("deduct_deposit_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Remove,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "বিল থেকে জমা বিয়োগ করুন (− ${BengaliFormatters.formatTaka(summary.deposit)})",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
                         } else {
-                            MaterialTheme.colorScheme.onTertiaryContainer
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "জমা বিয়োগ করা হয়েছে (− ${BengaliFormatters.formatTaka(summary.deposit)})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = { onSetDepositDeducted(false) },
+                                    enabled = canEdit,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier.testTag("undo_deduct_deposit_button")
+                                ) {
+                                    Text("আলাদা রাখুন", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
                         }
-                    )
+                    }
                 }
             }
         }
@@ -1205,11 +2269,54 @@ private fun SummaryRowItem(
             text = label,
             style = if (isHighlighted) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
             fontWeight = if (isHighlighted) FontWeight.Bold else FontWeight.Normal,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 8.dp)
         )
         Text(
             text = value,
             style = if (isHighlighted) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Bold,
+            color = valueColor,
+            textAlign = TextAlign.End
+        )
+    }
+}
+
+@Composable
+private fun EditableSummaryRowItem(
+    label: String,
+    value: String,
+    valueColor: Color,
+    isEditable: Boolean,
+    onEditClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .let { if (isEditable) it.clickable(onClick = onEditClick) else it },
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (isEditable) {
+                Spacer(modifier = Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = "$label সম্পাদনা",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.Bold,
             color = valueColor
         )

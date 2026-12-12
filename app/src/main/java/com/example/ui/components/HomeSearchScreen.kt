@@ -11,6 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,13 +33,18 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,25 +67,36 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.MemberStatus
+import com.example.data.MessBillHelper
 import com.example.data.MessMember
 import com.example.data.MonthlyRates
 import com.example.data.MonthlySummary
+import com.example.data.PaymentLockStatus
+import com.example.ui.MemberDirectoryFilter
 import com.example.util.BengaliFormatters
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeSearchScreen(
     searchQuery: String,
     searchMatches: List<MessMember>,
     allMembers: List<MessMember>,
+    directoryFilter: MemberDirectoryFilter,
     isAdmin: Boolean,
     monthLabel: String,
     currentRates: MonthlyRates,
     computeSummary: (MessMember) -> MonthlySummary,
     onSearchQueryChange: (String) -> Unit,
+    onDirectoryFilterChange: (MemberDirectoryFilter) -> Unit,
     onSelectMember: (String) -> Unit,
     onAddNewMemberClick: () -> Unit,
+    onOpenMemberSeparationDialog: () -> Unit,
     onEditMemberClick: (MessMember) -> Unit,
     onDeleteMemberClick: (MessMember) -> Unit,
+    onRequestMessengerIdDialog: (MessMember) -> Unit,
+    onOpenAppQrShare: () -> Unit,
+    onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -92,7 +110,6 @@ fun HomeSearchScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Hero Banner Card (shown prominently when not actively searching)
             item(key = "hero_banner") {
                 AnimatedVisibility(
                     visible = searchQuery.isBlank() && !isAdmin,
@@ -143,7 +160,7 @@ fun HomeSearchScreen(
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "আপনার নাম দিয়ে খুঁজে প্রতিদিনের মিল, জমা ও বাকির হিসাব দেখুন",
+                                    text = "বাংলা বা ইংরেজিতে নাম লিখে আপনার মিল, আগের ও নতুন বাকি এবং A4 হিসাব দেখুন",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color.White.copy(alpha = 0.9f)
                                 )
@@ -153,7 +170,7 @@ fun HomeSearchScreen(
                 }
             }
 
-            // Search Bar Card (Always prominent at top)
+            // Live Bilingual Search Bar
             item(key = "search_bar") {
                 Card(
                     shape = RoundedCornerShape(20.dp),
@@ -168,7 +185,7 @@ fun HomeSearchScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "নাম দিয়ে খুঁজুন",
+                            text = "নাম দিয়ে খুঁজুন (বাংলা / English)",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
@@ -178,7 +195,7 @@ fun HomeSearchScreen(
                             value = searchQuery,
                             onValueChange = onSearchQueryChange,
                             placeholder = {
-                                Text("আপনার নাম লিখুন (যেমন: সাকিবুল)...")
+                                Text("নাম বা মোবাইল লিখুন (যেমন: সাকিবুল বা Sakib)...")
                             },
                             leadingIcon = {
                                 Icon(
@@ -208,7 +225,6 @@ fun HomeSearchScreen(
                                 .testTag("member_search_input")
                         )
 
-                        // Dropdown / Result List directly underneath search bar
                         AnimatedVisibility(visible = searchQuery.isNotBlank()) {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
@@ -230,8 +246,13 @@ fun HomeSearchScreen(
                                         )
                                     }
                                 } else {
+                                    val orderedMatches = if (isAdmin) {
+                                        MessBillHelper.sortMembersByDueFirst(searchMatches, computeSummary)
+                                    } else {
+                                        searchMatches
+                                    }
                                     Column(modifier = Modifier.fillMaxWidth()) {
-                                        searchMatches.forEachIndexed { idx, member ->
+                                        orderedMatches.forEachIndexed { idx, member ->
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -256,14 +277,43 @@ fun HomeSearchScreen(
                                                     )
                                                 }
                                                 Spacer(modifier = Modifier.width(12.dp))
-                                                Text(
-                                                    text = "${member.name} — পিতা: ${member.fatherName}",
-                                                    style = MaterialTheme.typography.bodyLarge,
-                                                    fontWeight = FontWeight.Medium,
+                                                Column(
                                                     modifier = Modifier.weight(1f),
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        if (member.memberStatus == MemberStatus.DEPARTED) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(9.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(Color(0xFFDC2626))
+                                                                    .testTag("search_departed_red_dot_${member.id}")
+                                                            )
+                                                            Spacer(modifier = Modifier.width(6.dp))
+                                                        }
+                                                        Text(
+                                                            text = if (isAdmin) {
+                                                                "${member.name} — পিতা: ${member.fatherName} — ${member.personalPhone}"
+                                                            } else {
+                                                                "${member.name} — ${BengaliFormatters.maskPhoneNumber(member.personalPhone)}"
+                                                            },
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            fontWeight = FontWeight.Medium,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    if (isAdmin) {
+                                                        MemberQuickChatButtons(
+                                                            member = member,
+                                                            onRequestMessengerIdDialog = onRequestMessengerIdDialog,
+                                                            onShowMessage = onShowMessage,
+                                                            compact = true,
+                                                            tagPrefix = "search_chat"
+                                                        )
+                                                    }
+                                                }
                                                 Icon(
                                                     imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
                                                     contentDescription = "প্রোফাইল খুলুন",
@@ -271,7 +321,7 @@ fun HomeSearchScreen(
                                                     modifier = Modifier.size(16.dp)
                                                 )
                                             }
-                                            if (idx < searchMatches.lastIndex) {
+                                            if (idx < orderedMatches.lastIndex) {
                                                 HorizontalDivider(
                                                     color = MaterialTheme.colorScheme.outlineVariant
                                                 )
@@ -285,7 +335,68 @@ fun HomeSearchScreen(
                 }
             }
 
-            // Normal User Data Isolation Message (does NOT list all members upfront)
+            item(key = "app_qr_share_banner") {
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenAppQrShare)
+                        .testTag("home_app_qr_share_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.QrCode2,
+                                contentDescription = "অ্যাপ QR কোড",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "অ্যাপের QR কোড ও শেয়ার",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "QR কোড স্ক্যান বা শেয়ার করে অন্যদের মেস হিসাব অ্যাপ দিন",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = onOpenAppQrShare,
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("home_open_qr_share_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("শেয়ার", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+
             if (!isAdmin) {
                 item(key = "privacy_notice") {
                     Surface(
@@ -312,7 +423,7 @@ fun HomeSearchScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "সদস্যদের তালিকা সাধারণ ব্যবহারকারীদের জন্য গোপন রাখা হয়েছে। উপরের সার্চ বক্সে নিজের নাম লিখুন এবং পিতার নাম মিলিয়ে আপনার প্রোফাইল খুলুন।",
+                                    text = "সাধারণ ব্যবহারকারীদের জন্য অন্য সদস্যদের তালিকা ও মেস বাজারের হিসাব গোপন রাখা হয়েছে। উপরের সার্চ বক্সে বাংলা বা ইংরেজিতে আপনার নাম লিখুন।",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -321,16 +432,28 @@ fun HomeSearchScreen(
                     }
                 }
             } else {
-                // Admin Full Directory Header & Add Member Action
+                val activeMembersCount = allMembers.count { it.memberStatus != MemberStatus.DEPARTED }
+                val newMembersCount = allMembers.count { it.memberStatus == MemberStatus.NEW }
+                val departedMembersCount = allMembers.count { it.memberStatus == MemberStatus.DEPARTED }
+                val rawFilteredMembers = when (directoryFilter) {
+                    MemberDirectoryFilter.ACTIVE -> allMembers.filter { it.memberStatus != MemberStatus.DEPARTED }
+                    MemberDirectoryFilter.NEW_JOINERS -> allMembers.filter { it.memberStatus == MemberStatus.NEW }
+                    MemberDirectoryFilter.DEPARTED -> allMembers.filter { it.memberStatus == MemberStatus.DEPARTED }
+                    MemberDirectoryFilter.ALL -> allMembers
+                }
+                val filteredMembers = MessBillHelper.sortMembersByDueFirst(
+                    members = rawFilteredMembers,
+                    computeSummary = computeSummary
+                )
+
                 item(key = "admin_directory_header") {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     imageVector = Icons.Rounded.VerifiedUser,
@@ -340,7 +463,7 @@ fun HomeSearchScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "সকল সদস্যের তালিকা (${BengaliFormatters.toBengaliNumber(allMembers.size)})",
+                                    text = "সকল সদস্যের তালিকা (${BengaliFormatters.toBengaliNumber(filteredMembers.size)}/${BengaliFormatters.toBengaliNumber(allMembers.size)})",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -351,56 +474,114 @@ fun HomeSearchScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Button(
-                            onClick = onAddNewMemberClick,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.testTag("add_member_button")
+
+                        // Action row: "নতুন সদস্য" right beside "সদস্য আলাদা করুন (নতুন / চলে যাওয়া)"
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                            Button(
+                                onClick = onAddNewMemberClick,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("add_member_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("নতুন সদস্য", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            FilledTonalButton(
+                                onClick = onOpenMemberSeparationDialog,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("member_separation_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Group,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("আলাদা করুন", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+
+                        // Separated category filter chips
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            FilterChip(
+                                selected = directoryFilter == MemberDirectoryFilter.ACTIVE,
+                                onClick = { onDirectoryFilterChange(MemberDirectoryFilter.ACTIVE) },
+                                label = { Text("বর্তমান (${BengaliFormatters.toBengaliNumber(activeMembersCount)})") },
+                                modifier = Modifier.testTag("filter_chip_active")
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("নতুন সদস্য")
+                            FilterChip(
+                                selected = directoryFilter == MemberDirectoryFilter.NEW_JOINERS,
+                                onClick = { onDirectoryFilterChange(MemberDirectoryFilter.NEW_JOINERS) },
+                                label = { Text("নতুন যুক্ত (${BengaliFormatters.toBengaliNumber(newMembersCount)})") },
+                                modifier = Modifier.testTag("filter_chip_new_joiners")
+                            )
+                            FilterChip(
+                                selected = directoryFilter == MemberDirectoryFilter.DEPARTED,
+                                onClick = { onDirectoryFilterChange(MemberDirectoryFilter.DEPARTED) },
+                                leadingIcon = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFFDC2626))
+                                    )
+                                },
+                                label = { Text("চলে গিয়েছে (${BengaliFormatters.toBengaliNumber(departedMembersCount)})") },
+                                modifier = Modifier.testTag("filter_chip_departed")
+                            )
+                            FilterChip(
+                                selected = directoryFilter == MemberDirectoryFilter.ALL,
+                                onClick = { onDirectoryFilterChange(MemberDirectoryFilter.ALL) },
+                                label = { Text("সবাই (${BengaliFormatters.toBengaliNumber(allMembers.size)})") },
+                                modifier = Modifier.testTag("filter_chip_all")
+                            )
                         }
                     }
                 }
 
-                if (allMembers.isEmpty()) {
-                    item(key = "empty_admin_list") {
+                if (filteredMembers.isEmpty()) {
+                    item(key = "empty_filtered_members") {
                         Card(
                             shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = "এখনো কোনো সদস্য যোগ করা হয়নি",
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = "'নতুন সদস্য' বাটনে ট্যাপ করে প্রথম সদস্য যোগ করুন।",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text(
+                                text = "‘${directoryFilter.bengaliLabel}’ বিভাগে কোনো সদস্য নেই। উপরের 'আলাদা করুন' বা '+ নতুন সদস্য' বাটনে চাপ দিয়ে সদস্য যুক্ত বা স্থানান্তর করুন।",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp)
+                            )
                         }
                     }
                 } else {
-                    items(items = allMembers, key = { it.id }) { member ->
+                    items(items = filteredMembers, key = { it.id }) { member ->
                         val summary = computeSummary(member)
                         AdminMemberDirectoryCard(
                             member = member,
                             summary = summary,
                             onOpenProfile = { onSelectMember(member.id) },
                             onEdit = { onEditMemberClick(member) },
-                            onDelete = { onDeleteMemberClick(member) }
+                            onDelete = { onDeleteMemberClick(member) },
+                            onRequestMessengerIdDialog = onRequestMessengerIdDialog,
+                            onShowMessage = onShowMessage
                         )
                     }
                 }
@@ -409,13 +590,16 @@ fun HomeSearchScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AdminMemberDirectoryCard(
     member: MessMember,
     summary: MonthlySummary,
     onOpenProfile: () -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onRequestMessengerIdDialog: (MessMember) -> Unit,
+    onShowMessage: (String) -> Unit
 ) {
     Card(
         shape = RoundedCornerShape(18.dp),
@@ -446,11 +630,87 @@ private fun AdminMemberDirectoryCard(
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = member.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.align(Alignment.CenterVertically)
+                        ) {
+                            Text(
+                                text = member.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (member.memberStatus == MemberStatus.DEPARTED) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFDC2626))
+                                        .testTag("departed_red_dot_${member.id}")
+                                )
+                            }
+                        }
+                        val paid = summary.paymentStatus == PaymentLockStatus.PAID
+                        Surface(
+                            color = if (paid) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.errorContainer
+                            },
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier.align(Alignment.CenterVertically)
+                        ) {
+                            Text(
+                                text = if (paid) "পেইড" else "বকেয়া",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (paid) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                },
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        if (member.memberStatus != MemberStatus.ACTIVE) {
+                            val isNew = member.memberStatus == MemberStatus.NEW
+                            Surface(
+                                color = if (isNew) {
+                                    MaterialTheme.colorScheme.tertiaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                },
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            ) {
+                                Text(
+                                    text = member.memberStatus.bengaliLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isNew) {
+                                        MaterialTheme.colorScheme.onTertiaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    MemberQuickChatButtons(
+                        member = member,
+                        onRequestMessengerIdDialog = onRequestMessengerIdDialog,
+                        onShowMessage = onShowMessage,
+                        compact = true,
+                        tagPrefix = "dir_chat"
                     )
                     Text(
                         text = "পিতা: ${member.fatherName} • ${member.personalPhone}",
@@ -492,10 +752,10 @@ private fun AdminMemberDirectoryCard(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 )
-                val hasDue = summary.dueAmount > 0.01
+                val hasDue = summary.totalBalanceDue > 0.01
                 MiniStatPill(
-                    label = if (hasDue) "বাকি" else "অগ্রিম/শোধ",
-                    value = BengaliFormatters.formatTaka(kotlin.math.abs(summary.dueAmount)),
+                    label = if (hasDue) "মোট বাকি" else "অগ্রিম/শোধ",
+                    value = BengaliFormatters.formatTaka(kotlin.math.abs(summary.totalBalanceDue)),
                     containerColor = if (hasDue) {
                         MaterialTheme.colorScheme.errorContainer
                     } else {
